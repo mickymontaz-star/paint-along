@@ -56,6 +56,6 @@ $("go").onclick=async()=>{
    $("say").textContent=j.say||"";const list=j.strokes.slice(0,14);
    for(const s of list){if(stopFlag)break;drawStroke(s);n++;$("stat").textContent="Round "+r+" of "+total+" - "+n+" strokes painted";await sleep(ms)}}
   $("stat").textContent=(stopFlag?"Stopped":"Finished")+" - "+n+" strokes painted.";$("dl").href=cv.toDataURL("image/png");$("dl").hidden=false;
- }catch(e){err.textContent=e.message||String(e);$("stat").textContent=""}
+ }catch(e){err.textContent=(e.message||String(e))+(n?" Your painting so far is kept below.":"");$("stat").textContent=n?("Stopped after an error - "+n+" strokes painted."):"";if(n){$("dl").href=cv.toDataURL("image/png");$("dl").hidden=false}}
  running=false;$("go").disabled=false;$("stop").disabled=true};
 </script></body></html>
