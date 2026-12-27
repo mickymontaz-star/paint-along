@@ -1,0 +1,61 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Paint Along</title><meta name="description" content="Watch an AI paint your subject stroke by stroke. Each round it looks at its own canvas before painting more.">
+<style>
+:root{--bg:#f4efe6;--card:#fffaf0;--line:#dccfb8;--tx:#2b2118;--mut:#85755f;--acc:#d9582b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 Georgia,serif}
+main{max-width:700px;margin:0 auto;padding:16px 14px 56px}h1{font-size:30px;margin:4px 0}h1 span{color:var(--acc);font-style:italic}.sub{color:var(--mut);margin:0 0 12px;font-family:system-ui,sans-serif}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0;font-family:system-ui,sans-serif}
+canvas{width:100%;background:#fff;border:1px solid var(--line);border-radius:8px;display:block}
+input[type=text]{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
+button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:10px 16px;font:700 15px system-ui;cursor:pointer}button:disabled{opacity:.5;cursor:wait}button.alt{background:transparent;color:var(--tx);border:1px solid var(--line)}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;align-items:center}.small{font-size:13px;color:var(--mut)}.err{color:#b3261e;min-height:18px;margin-top:6px}
+.say{font:italic 18px Georgia,serif;margin:10px 0 2px;min-height:28px}.stat{font-size:13px;color:var(--mut)}label{font-size:13px;color:var(--mut)}[hidden]{display:none!important}
+</style>
+<script defer src="https://cdn.jsdelivr.net/npm/@pollinations/ui@0.1.0-alpha.20/dist/connect.js"></script></head><body><main>
+<h1>Paint <span>Along</span></h1><p class="sub">Give it a subject and watch an AI paint it by hand, one stroke at a time. After each round it looks at what it has painted and decides what to add or fix.</p>
+<div class="card"><polli-connect expiry="7" label="Connect your Pollinations account"></polli-connect>
+<p class="small">Sign in to paint on your own Pollinations balance. No key is pasted or stored. Runs on a free model.</p></div>
+<div class="card"><canvas id="cv" width="640" height="480"></canvas>
+<div class="say" id="say"></div><div class="stat" id="stat"></div>
+<label for="subj" style="display:block;margin-top:10px">What should it paint?</label><input id="subj" type="text" maxlength="80" value="a lighthouse at sunset">
+<div class="row"><label>Rounds <select id="rounds"><option>2</option><option selected>3</option><option>4</option></select></label>
+<label>Speed <select id="speed"><option value="260">Slow</option><option value="120" selected>Medium</option><option value="40">Fast</option></select></label>
+<button id="go">Start painting</button><button class="alt" id="stop" disabled>Stop</button><a id="dl" class="small" download="paint-along.png" hidden>Download PNG</a></div>
+<div class="err" id="err"></div></div>
+<p class="small" style="text-align:center;margin:24px 0"><a href="https://pollinations.ai/?ref=badge"><img alt="Made with pollinations.ai" height="28" src="https://raw.githubusercontent.com/pollinations/pollinations/main/packages/ui/src/brand/badge-made-with.svg"></a><br>The painter is an AI. Results vary.</p>
+</main><script>
+const $=id=>document.getElementById(id),API="https://gen.pollinations.ai/v1/chat/completions",MODEL="openai/gpt-5.4-nano",W=640,H=480;
+const cv=$("cv"),cx=cv.getContext("2d");let stopFlag=false,running=false;
+const key=()=>{const pc=document.querySelector("polli-connect");return((pc&&pc.apiKey)||"").trim()};
+function wipe(){cx.fillStyle="#fff";cx.fillRect(0,0,W,H)}wipe();
+const num=(v,a,b,d)=>{v=Number(v);return Number.isFinite(v)?Math.max(a,Math.min(b,v)):d};
+const col=c=>/^#[0-9a-fA-F]{3,8}$/.test(c||"")?c:"#333333";
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function drawStroke(s){
+ cx.lineCap="round";cx.lineJoin="round";cx.strokeStyle=col(s.c);cx.fillStyle=col(s.c);cx.lineWidth=num(s.w,1,40,3);
+ const sx=W/400,sy=H/300,P=(p)=>[num(p[0],0,400,0)*sx,num(p[1],0,300,0)*sy];
+ if((s.t==="path"||s.t==="line")&&Array.isArray(s.pts)&&s.pts.length>=2){cx.beginPath();const a=P(s.pts[0]);cx.moveTo(a[0],a[1]);for(const p of s.pts.slice(1,60)){const q=P(p);cx.lineTo(q[0],q[1])}if(s.fill&&s.t==="path"){cx.closePath();cx.fill()}else cx.stroke()}
+ else if(s.t==="rect"){const x=num(s.x,0,400,0)*sx,y=num(s.y,0,300,0)*sy,w=num(s.w2,1,400,20)*sx,h=num(s.h,1,300,20)*sy;s.fill===false?cx.strokeRect(x,y,w,h):cx.fillRect(x,y,w,h)}
+ else if(s.t==="circle"){const x=num(s.x,0,400,200)*sx,y=num(s.y,0,300,150)*sy,r=num(s.r,1,200,10)*sx;cx.beginPath();cx.arc(x,y,r,0,7);s.fill===false?cx.stroke():cx.fill()}}
+const parse=t=>{const m=t.match(/\{[\s\S]*\}/);if(!m)throw new Error("The painter mumbled. Try again.");return JSON.parse(m[0])};
+const SYS='You are a painter working by hand on a 400x300 canvas (origin top-left). Each turn you add 6 to 10 strokes. Reply ONLY with JSON: {"say":"one short first-person line about what you are doing now","strokes":[{"t":"path|line|rect|circle","c":"#rrggbb","w":line width 1-20,"pts":[[x,y],...] (path/line),"x":number,"y":number,"w2":rect width,"h":rect height,"r":circle radius,"fill":true|false}]}. Paint in layers: round 1 background and big shapes, later rounds the main subject, then details. When given an image of the canvas so far, look at it and fix or add things that are missing or wrong. Keep everything inside 0-400 by 0-300.';
+async function turn(k,subject,round,total){
+ const img=round>1?cv.toDataURL("image/jpeg",.6):null;
+ const txt="Subject: "+subject+". This is round "+round+" of "+total+". "+(round===1?"The canvas is blank. Lay down the background and the big shapes.":round===total?"This is the final round. Add the finishing details and fix anything that looks wrong in the picture.":"The picture so far is attached. Add the main subject and correct anything that looks off.");
+ const content=img?[{type:"text",text:txt},{type:"image_url",image_url:{url:img}}]:txt;
+ const r=await fetch(API,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+k},body:JSON.stringify({model:MODEL,max_tokens:1400,messages:[{role:"system",content:SYS},{role:"user",content}]})});
+ const d=await r.json();if(!r.ok||d.error)throw new Error((d.error&&(d.error.message||d.error))||("HTTP "+r.status));
+ const j=parse(d.choices[0].message.content);if(!Array.isArray(j.strokes)||!j.strokes.length)throw new Error("The painter sent no strokes.");return j}
+$("stop").onclick=()=>{stopFlag=true};
+$("go").onclick=async()=>{
+ if(running)return;const k=key(),err=$("err");err.textContent="";if(!k){err.textContent="Connect your Pollinations account first.";return}
+ const subject=$("subj").value.trim();if(!subject){err.textContent="Type a subject first.";return}
+ const total=Number($("rounds").value),ms=Number($("speed").value);running=true;stopFlag=false;$("go").disabled=true;$("stop").disabled=false;$("dl").hidden=true;wipe();let n=0;
+ try{for(let r=1;r<=total&&!stopFlag;r++){
+   $("stat").textContent="Round "+r+" of "+total+": the painter is thinking...";const j=await turn(k,subject,r,total);
+   $("say").textContent=j.say||"";const list=j.strokes.slice(0,14);
+   for(const s of list){if(stopFlag)break;drawStroke(s);n++;$("stat").textContent="Round "+r+" of "+total+" - "+n+" strokes painted";await sleep(ms)}}
+  $("stat").textContent=(stopFlag?"Stopped":"Finished")+" - "+n+" strokes painted.";$("dl").href=cv.toDataURL("image/png");$("dl").hidden=false;
+ }catch(e){err.textContent=e.message||String(e);$("stat").textContent=""}
+ running=false;$("go").disabled=false;$("stop").disabled=true};
+</script></body></html>
